@@ -38,7 +38,7 @@ v1 does not support:
 - PHP `>=8.2 <8.7` (Yii packages currently declare support up to PHP 8.5)
 - `yiisoft/yii-http` `^1.1`
 - `yiisoft/yii-console` `^2.4`
-- `perfbase/php-sdk` `^1.9`
+- `perfbase/php-sdk` `^1.11`
 - The Perfbase PHP extension installed for the target PHP runtime
 
 ## Installation
@@ -102,7 +102,7 @@ Notes:
 
 - `sample_rate` must be numeric between `0.0` and `1.0`
 - values read from environment variables may be strings: `enabled`, `debug` and `log_errors` accept `true`/`false`/`1`/`0`/`yes`/`no`/`on`/`off`; `flags` and `timeout` accept digit strings; blank `api_url`, `proxy`, `flags` or `timeout` fall back to the defaults
-- `flags` is the SDK `FeatureFlags` bitmask. The default `FeatureFlags::DefaultFlags` enables every feature except `TrackCpuTime` and `TrackMemoryAllocation`. `0` enables every feature except the opt-in flags `UsePreciseClock` and `TrackCpuTime`; a mask containing only opt-in flags adds them to that set, and any mask containing a regular flag is used exactly
+- `flags` is the SDK `FeatureFlags` bitmask. The default `FeatureFlags::DefaultFlags` enables every feature except `TrackCpuTime`, `TrackMemoryAllocation` and `TrackProcessList` (the list of running programs); `TrackHost` adds a description of the server. `0` enables every feature except the opt-in flags `UsePreciseClock`, `TrackCpuTime` and `TrackProcessList`; a mask containing only opt-in flags adds them to that set, and any mask containing a regular flag is used exactly
 - `profile_http_status_codes` defaults to `[...range(200, 299), ...range(500, 599)]`. Add codes such as `404` if you want to keep them, or set it to `[]` to disable HTTP trace submission entirely.
 - `environment` comes from `YII_ENV`, otherwise `production`
 - `app_version` is application-defined
