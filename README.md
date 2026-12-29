@@ -25,12 +25,12 @@ v1 supports:
 
 - HTTP profiling through PSR-15 middleware
 - Console command profiling through Symfony Console events
+- Sending each trace at once, or in bulk through the database or files
 
 v1 does not support:
 
 - Queue or worker profiling
 - Scheduler-specific profiling
-- Custom buffering or retries
 - Yii-specific profiler UI
 
 ## Requirements
@@ -78,6 +78,13 @@ These are the effective defaults for `params['perfbase']`:
     'proxy' => null,
     'flags' => \Perfbase\SDK\FeatureFlags::DefaultFlags,
     'app_version' => '',
+    'sending' => [
+        'mode' => 'sync', // sync, database or file
+        'max_megabytes' => 100,
+        'max_age_hours' => 24,
+        'database' => ['connection' => null, 'table' => '{{%perfbase_traces}}'],
+        'file' => ['path' => null], // null: @runtime/perfbase
+    ],
     'include' => [
         'http' => ['*'],
         'console' => ['*'],
@@ -171,6 +178,80 @@ Behavior:
 - exit codes are attached on `TERMINATE`
 - lifecycle state is cleaned up even when command execution fails
 
+## Sending
+
+| `sending.mode` | What happens | Choose it when |
+| --- | --- | --- |
+| `sync` (default) | Each trace is sent when its request or command ends | You want no setup and can spare the upload time |
+| `database` | The trace is saved as one row; `./yii perfbase:sync` sends rows in bulk | Requests should wait for one database insert, not for an upload, or you have several servers |
+| `file` | The trace is saved as one file in `@runtime/perfbase`; `./yii perfbase:sync` sends them | Requests should wait for one local file write only, and you want no database writes |
+
+```php
+'perfbase' => [
+    // ...
+    'sending' => ['mode' => $_ENV['PERFBASE_SENDING'] ?? 'sync'],
+],
+```
+
+Settings you leave out keep their defaults. Web and console need the same
+`sending` settings: keep them in the params both load. The commands
+`perfbase:sync` and `perfbase:clear` are registered through the package's params.
+
+### The `database` mode
+
+It needs [`yiisoft/db`](https://github.com/yiisoft/db) (1.3 or 2) with a MySQL,
+MariaDB, PostgreSQL or SQLite connection in the container, by default as
+`Yiisoft\Db\Connection\ConnectionInterface`. Name another container id in
+`sending.database.connection`.
+
+Create the table with
+[`yiisoft/db-migration`](https://github.com/yiisoft/db-migration). Add the
+package's namespace to its params, then migrate:
+
+```php
+'yiisoft/db-migration' => [
+    'sourceNamespaces' => ['App\\Migration', 'Perfbase\\Yii3\\Migration'],
+],
+```
+
+```bash
+./yii migrate:up
+```
+
+(List your own namespaces too; `App\Migration` stands for them.) Without
+`yiisoft/db-migration`, run the statements that
+`BufferFactory::database()->createTableSql()` returns, once.
+
+### Cron
+
+Send every minute:
+
+```cron
+* * * * * cd /path/to/your/app && ./yii perfbase:sync --no-interaction > /dev/null 2>&1
+```
+
+- `./yii perfbase:sync --dry-run` shows how much is waiting, and where.
+- `./yii perfbase:clear` deletes what is waiting. It asks first; `--force` does not, and without a terminal nothing is deleted unless you give it.
+- With `file`, only the owner can read the folder, so run cron as the same user as your app. Each server has its own folder and needs its own cron entry.
+- The `file` mode's default folder comes from the `@runtime` alias (`yiisoft/aliases`). Without that alias, set `sending.file.path`; until you do, traces are sent at once and the log says so. A folder inside `@public` is refused the same way.
+- With `database`, a connection of its own keeps traces out of your app's transactions. In a transaction of your app's, a trace is committed or rolled back with it.
+- The package writes traces through the connection's PDO, so that they do not appear in the query log or profiler.
+- A PSR-16 cache in the container (`Psr\SimpleCache\CacheInterface`) is used to remember the buffer's size; without one the package keeps it in `@runtime/perfbase-cache`.
+- `sync` never touches the database, the cache or the file system.
+
+### Limits
+
+- Buffer full (100 MB): new traces are dropped, with at most one log line per hour. The size is remembered for 10 seconds, so it can run slightly over.
+- Trace older than 24 hours: deleted unsent, and the number is logged.
+- Ingest unreachable, key refused or monthly limit reached: everything waits for the next run, and `perfbase:sync` exits with 1.
+- A trace the ingest will never accept (too large or malformed): deleted and logged.
+- One upload may take 60 seconds; `timeout` only limits how long connecting may take.
+- A run sends at most 100 traces or 16 MB per request and stops after 50 seconds. Two runs at once do not send a trace twice.
+- A run that is killed loses nothing; its traces are free again after 2 minutes. A trace the ingest had already accepted may then be sent twice.
+- A trace that cannot be saved is dropped and logged; your request is not affected.
+
+Messages of this part go to PHP's `error_log`, as the adapter's other messages do.
+
 ## Filters
 
 Supported contexts:
@@ -209,7 +290,7 @@ The adapter is fail-open:
 - disabled or filtered requests and commands never build the SDK client, so a disabled install without an API key logs nothing
 - submit failures, including an exception thrown by the SDK's `submitTrace()`, do not break request or command execution; the application's response is returned and its own exceptions are rethrown
 
-The trace is cleared after every profiled request and command, also when the upload fails. A failed trace is dropped, not retried.
+The trace is cleared after every profiled request and command, also when the upload fails. In `sync` mode a failed trace is dropped, not retried; the other modes keep it (see [Sending](#sending)).
 
 Behavior:
 
@@ -229,7 +310,7 @@ Primary entry points:
 
 `ConfigProvider` owns default configuration only. Yii integration wiring is delivered through `config/params.php`, `config/di.php`, `config/di-web.php`, and `config/events-console.php`.
 
-The adapter does not implement its own delivery layer.
+Single traces are sent by the SDK; [`src/Buffer`](src/Buffer) keeps traces and sends them in bulk.
 
 ## Development
 

@@ -38,6 +38,11 @@ class ConsoleCommandLifecycle extends AbstractProfiler
             return false;
         }
 
+        // Sending would make a new trace each time: no setting can include it.
+        if (in_array($this->command, ['perfbase:sync', 'perfbase:clear'], true)) {
+            return false;
+        }
+
         return FilterMatcher::passesFilters(
             [$this->command],
             $this->normalizeFilters($this->config['include']['console'] ?? ['*']),

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Perfbase\Yii3\Buffer\BufferFactory;
 use Perfbase\Yii3\EventSubscriber\ConsoleProfilerSubscriber;
 use Perfbase\Yii3\Support\ConfigValue;
 use Perfbase\Yii3\Support\PerfbaseClientProvider;
@@ -20,9 +21,16 @@ return [
         ConfigValue::bool($perfbase['debug'] ?? null, false),
         ConfigValue::bool($perfbase['log_errors'] ?? null, true)
     ),
+    BufferFactory::class => static fn(ContainerInterface $container): BufferFactory => new BufferFactory(
+        $perfbase,
+        $container->get(PerfbaseErrorHandler::class),
+        $container
+    ),
     PerfbaseClientProvider::class => static fn(ContainerInterface $container): PerfbaseClientProvider => new PerfbaseClientProvider(
         $perfbase,
-        $container->get(PerfbaseErrorHandler::class)
+        $container->get(PerfbaseErrorHandler::class),
+        null,
+        $container->get(BufferFactory::class)
     ),
     ConsoleProfilerSubscriber::class => static fn(ContainerInterface $container): ConsoleProfilerSubscriber => new ConsoleProfilerSubscriber(
         $perfbase,

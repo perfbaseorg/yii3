@@ -5,8 +5,13 @@ declare(strict_types=1);
 namespace Perfbase\Yii3\Support;
 
 use Perfbase\SDK\Config;
+use Perfbase\SDK\Extension\ExtensionInterface;
+use Perfbase\SDK\Extension\PerfbaseExtension;
 use Perfbase\SDK\FeatureFlags;
 use Perfbase\SDK\Perfbase;
+use Perfbase\Yii3\Buffer\BufferFactory;
+use Perfbase\Yii3\Buffer\Sender;
+use Perfbase\Yii3\Buffer\TraceBuffer;
 
 class PerfbaseClientProvider
 {
@@ -25,11 +30,13 @@ class PerfbaseClientProvider
     /**
      * @param array<string, mixed> $config
      * @param callable|null $clientFactory
+     * @param BufferFactory|null $buffers Without it, traces are sent at once
      */
     public function __construct(
         array $config,
         private PerfbaseErrorHandler $errorHandler,
-        $clientFactory = null
+        $clientFactory = null,
+        private ?BufferFactory $buffers = null
     ) {
         $this->config = $config;
         $this->clientFactory = $clientFactory ?? static fn (Config $config): Perfbase => new Perfbase($config);
@@ -63,14 +70,7 @@ class PerfbaseClientProvider
         $this->initialized = true;
 
         try {
-            // Config::fromArray() is type-strict; values from env vars arrive as strings.
-            $sdkConfig = Config::fromArray([
-                'api_key' => ConfigValue::stringOrNull($this->config['api_key'] ?? null),
-                'api_url' => ConfigValue::stringOrNull($this->config['api_url'] ?? null) ?? self::DEFAULT_API_URL,
-                'flags' => ConfigValue::int($this->config['flags'] ?? null, FeatureFlags::DefaultFlags),
-                'timeout' => ConfigValue::int($this->config['timeout'] ?? null, 10),
-                'proxy' => ConfigValue::stringOrNull($this->config['proxy'] ?? null),
-            ]);
+            $sdkConfig = $this->createSdkConfig();
 
             $factory = $this->clientFactory;
             $client = $factory($sdkConfig);
@@ -86,5 +86,44 @@ class PerfbaseClientProvider
         }
 
         return $this->client;
+    }
+
+    public function createSdkConfig(): Config
+    {
+        // Config::fromArray() is type-strict; values from env vars arrive as strings.
+        return Config::fromArray([
+            'api_key' => ConfigValue::stringOrNull($this->config['api_key'] ?? null),
+            'api_url' => ConfigValue::stringOrNull($this->config['api_url'] ?? null) ?? self::DEFAULT_API_URL,
+            'flags' => ConfigValue::int($this->config['flags'] ?? null, FeatureFlags::DefaultFlags),
+            'timeout' => ConfigValue::int($this->config['timeout'] ?? null, 10),
+            'proxy' => ConfigValue::stringOrNull($this->config['proxy'] ?? null),
+        ]);
+    }
+
+    /** The native extension, for what the client does not tell. */
+    public function getExtension(): ExtensionInterface
+    {
+        return new PerfbaseExtension();
+    }
+
+    /**
+     * Where traces wait for `perfbase:sync`, or null when they are sent at once.
+     */
+    public function getBuffer(): ?TraceBuffer
+    {
+        return $this->buffers?->make();
+    }
+
+    public function createSender(TraceBuffer $buffer): Sender
+    {
+        $config = $this->createSdkConfig();
+
+        return new Sender(
+            $buffer,
+            $config->getApiUrl(),
+            (string) $config->getApiKey(),
+            $config->getTimeout(),
+            $config->getProxy()
+        );
     }
 }

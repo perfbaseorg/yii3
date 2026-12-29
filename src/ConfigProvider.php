@@ -57,6 +57,17 @@ class ConfigProvider
             'proxy' => null,
             'flags' => FeatureFlags::DefaultFlags,
             'app_version' => '',
+            // When and how finished traces are sent: at once ("sync"), or kept
+            // in the database or in files for `perfbase:sync`.
+            'sending' => [
+                'mode' => 'sync',
+                'max_megabytes' => 100,
+                'max_age_hours' => 24,
+                // `connection` is a container id; null is Yiisoft\Db's ConnectionInterface.
+                'database' => ['connection' => null, 'table' => '{{%perfbase_traces}}'],
+                // Without a path: `@runtime/perfbase`.
+                'file' => ['path' => null],
+            ],
             'include' => [
                 'http' => ['*'],
                 'console' => ['*'],

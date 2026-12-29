@@ -4,9 +4,13 @@ declare(strict_types=1);
 
 namespace Perfbase\Yii3\EventSubscriber;
 
+use Perfbase\Yii3\Command\ClearCommand;
+use Perfbase\Yii3\Command\SyncCommand;
 use Perfbase\Yii3\Lifecycle\ConsoleCommandLifecycle;
 use Perfbase\Yii3\Support\PerfbaseClientProvider;
 use Perfbase\Yii3\Support\PerfbaseErrorHandler;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Command\LazyCommand;
 use Symfony\Component\Console\ConsoleEvents;
 use Symfony\Component\Console\Event\ConsoleCommandEvent;
 use Symfony\Component\Console\Event\ConsoleErrorEvent;
@@ -50,7 +54,8 @@ class ConsoleProfilerSubscriber implements EventSubscriberInterface
     public function onCommand(ConsoleCommandEvent $event): void
     {
         $command = $event->getCommand();
-        if ($command === null) {
+        // Sending would make a new trace each time: no setting can include it.
+        if ($command === null || $this->isOwn($command)) {
             return;
         }
 
@@ -74,6 +79,11 @@ class ConsoleProfilerSubscriber implements EventSubscriberInterface
 
     public function onError(ConsoleErrorEvent $event): void
     {
+        $command = $event->getCommand();
+        if ($command !== null && $this->isOwn($command)) {
+            return;
+        }
+
         try {
             $lifecycle = $this->getLifecycle($event->getInput());
             if ($lifecycle === null) {
@@ -88,6 +98,12 @@ class ConsoleProfilerSubscriber implements EventSubscriberInterface
 
     public function onTerminate(ConsoleTerminateEvent $event): void
     {
+        // Nothing was started for it; the stack belongs to a command around it.
+        $command = $event->getCommand();
+        if ($command !== null && $this->isOwn($command)) {
+            return;
+        }
+
         $key = spl_object_id($event->getInput());
 
         $stack = $this->lifecycles[$key] ?? [];
@@ -108,6 +124,19 @@ class ConsoleProfilerSubscriber implements EventSubscriberInterface
         } catch (\Throwable $throwable) {
             $this->errorHandler->handle($throwable, 'console_terminate');
         }
+    }
+
+    private function isOwn(Command $command): bool
+    {
+        if ($command instanceof LazyCommand) {
+            // The name first: resolving an application's own command could fail.
+            if (!in_array($command->getName(), ['perfbase:sync', 'perfbase:clear'], true)) {
+                return false;
+            }
+            $command = $command->getCommand();
+        }
+
+        return $command instanceof SyncCommand || $command instanceof ClearCommand;
     }
 
     private function getLifecycle(InputInterface $input): ?ConsoleCommandLifecycle

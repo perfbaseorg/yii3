@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Perfbase\Yii3\Profiling;
 
+use Perfbase\SDK\Exception\PerfbaseException;
 use Perfbase\SDK\Perfbase;
+use Perfbase\Yii3\Buffer\TraceBuffer;
 use Perfbase\Yii3\Support\PerfbaseClientProvider;
 use Perfbase\Yii3\Support\PerfbaseErrorHandler;
 
@@ -80,7 +82,8 @@ abstract class AbstractProfiler
             return;
         }
 
-        // The SDK clears the trace itself only after a successful upload.
+        // The SDK clears the trace itself only after a successful upload, as
+        // does taking the trace to keep it.
         $cleared = false;
 
         try {
@@ -93,6 +96,12 @@ abstract class AbstractProfiler
             }
 
             if (!$this->shouldSubmitTrace()) {
+                return;
+            }
+
+            $buffer = $this->clientProvider->getBuffer();
+            if ($buffer !== null) {
+                $this->bufferTrace($this->client, $buffer);
                 return;
             }
 
@@ -118,6 +127,30 @@ abstract class AbstractProfiler
                 $this->discardTrace();
             }
         }
+    }
+
+    /**
+     * Take the finished trace from the extension and keep it for perfbase:sync.
+     */
+    private function bufferTrace(Perfbase $client, TraceBuffer $buffer): void
+    {
+        $extension = $this->clientProvider->getExtension();
+
+        try {
+            // As submitTrace() does, so that both ways record the same.
+            $client->setAttribute('feature_flags', (string) $extension->getFlags());
+            $payload = $client->getTraceData();
+            $version = $extension->getVersion();
+            $wireVersion = $extension->getWireVersion();
+        } finally {
+            $client->reset();
+        }
+
+        if ($payload === '' || $version === '' || $wireVersion <= 0) {
+            throw new PerfbaseException('Extension returned no usable trace');
+        }
+
+        $buffer->store($payload, $version, $wireVersion);
     }
 
     /**
