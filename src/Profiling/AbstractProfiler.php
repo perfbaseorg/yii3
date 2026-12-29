@@ -21,6 +21,9 @@ abstract class AbstractProfiler
     private ?Perfbase $client = null;
     private bool $started = false;
 
+    /** @var array<int, string>|null The traces of capture() while it runs. */
+    private static ?array $captured = null;
+
     /**
      * @param array<string, mixed> $config
      */
@@ -46,7 +49,7 @@ abstract class AbstractProfiler
         try {
             // Decide before touching the SDK: a disabled or filtered context must
             // not build a client (which fails and logs when no API key is set).
-            if (!$this->passesSampleRateCheck() || !$this->shouldProfile()) {
+            if ((self::$captured === null && !$this->passesSampleRateCheck()) || !$this->shouldProfile()) {
                 return;
             }
 
@@ -99,9 +102,15 @@ abstract class AbstractProfiler
                 return;
             }
 
+            if (self::$captured !== null) {
+                self::$captured[] = $this->takeTrace($this->client)['payload'];
+                return;
+            }
+
             $buffer = $this->clientProvider->getBuffer();
             if ($buffer !== null) {
-                $this->bufferTrace($this->client, $buffer);
+                $trace = $this->takeTrace($this->client);
+                $buffer->store($trace['payload'], $trace['version'], $trace['wire']);
                 return;
             }
 
@@ -130,9 +139,31 @@ abstract class AbstractProfiler
     }
 
     /**
-     * Take the finished trace from the extension and keep it for perfbase:sync.
+     * Run something and return its traces instead of sending them. Nothing is
+     * left out by the sample rate.
+     *
+     * @internal
+     * @return array<int, string>
      */
-    private function bufferTrace(Perfbase $client, TraceBuffer $buffer): void
+    public static function capture(callable $run): array
+    {
+        self::$captured = [];
+
+        try {
+            $run();
+
+            return self::$captured ?? [];
+        } finally {
+            self::$captured = null;
+        }
+    }
+
+    /**
+     * Take the finished trace from the extension.
+     *
+     * @return array{payload: string, version: string, wire: int}
+     */
+    private function takeTrace(Perfbase $client): array
     {
         $extension = $this->clientProvider->getExtension();
 
@@ -150,7 +181,7 @@ abstract class AbstractProfiler
             throw new PerfbaseException('Extension returned no usable trace');
         }
 
-        $buffer->store($payload, $version, $wireVersion);
+        return ['payload' => $payload, 'version' => $version, 'wire' => $wireVersion];
     }
 
     /**

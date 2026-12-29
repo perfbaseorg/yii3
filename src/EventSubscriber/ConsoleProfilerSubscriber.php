@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Perfbase\Yii3\EventSubscriber;
 
 use Perfbase\Yii3\Command\ClearCommand;
+use Perfbase\Yii3\Command\ShowCommand;
 use Perfbase\Yii3\Command\SyncCommand;
 use Perfbase\Yii3\Lifecycle\ConsoleCommandLifecycle;
 use Perfbase\Yii3\Support\PerfbaseClientProvider;
@@ -130,13 +131,13 @@ class ConsoleProfilerSubscriber implements EventSubscriberInterface
     {
         if ($command instanceof LazyCommand) {
             // The name first: resolving an application's own command could fail.
-            if (!in_array($command->getName(), ['perfbase:sync', 'perfbase:clear'], true)) {
+            if (!in_array($command->getName(), ['perfbase:sync', 'perfbase:clear', 'perfbase:show'], true)) {
                 return false;
             }
             $command = $command->getCommand();
         }
 
-        return $command instanceof SyncCommand || $command instanceof ClearCommand;
+        return $command instanceof SyncCommand || $command instanceof ClearCommand || $command instanceof ShowCommand;
     }
 
     private function getLifecycle(InputInterface $input): ?ConsoleCommandLifecycle

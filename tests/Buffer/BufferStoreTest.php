@@ -442,7 +442,11 @@ class BufferStoreTest extends BufferTestCase
         $params = require dirname(__DIR__, 2) . '/config/params.php';
 
         self::assertSame(
-            ['perfbase:sync' => SyncCommand::class, 'perfbase:clear' => ClearCommand::class],
+            [
+                'perfbase:sync' => SyncCommand::class,
+                'perfbase:clear' => ClearCommand::class,
+                'perfbase:show' => \Perfbase\Yii3\Command\ShowCommand::class,
+            ],
             $params['yiisoft/yii-console']['commands']
         );
         self::assertSame('sync', $params['perfbase']['sending']['mode']);

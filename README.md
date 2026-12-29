@@ -232,6 +232,7 @@ Send every minute:
 
 - `./yii perfbase:sync --dry-run` shows how much is waiting, and where.
 - `./yii perfbase:clear` deletes what is waiting. It asks first; `--force` does not, and without a terminal nothing is deleted unless you give it.
+- `./yii perfbase:show` prints the newest waiting trace. See [Show what is sent](#show-what-is-sent).
 - With `file`, only the owner can read the folder, so run cron as the same user as your app. Each server has its own folder and needs its own cron entry.
 - The `file` mode's default folder comes from the `@runtime` alias (`yiisoft/aliases`). Without that alias, set `sending.file.path`; until you do, traces are sent at once and the log says so. A folder inside `@public` is refused the same way.
 - With `database`, a connection of its own keeps traces out of your app's transactions. In a transaction of your app's, a trace is committed or rolled back with it.
@@ -251,6 +252,17 @@ Send every minute:
 - A trace that cannot be saved is dropped and logged; your request is not affected.
 
 Messages of this part go to PHP's `error_log`, as the adapter's other messages do.
+
+## Show what is sent
+
+`perfbase:show` prints a trace in readable form and sends nothing: its attributes, calls, queries, messages and server details.
+
+```bash
+./yii perfbase:show --run="orders:import --limit=5"   # run a command and print its trace
+./yii perfbase:show   # the newest trace that waits (database or file)
+```
+
+`--run` really runs the command. It ignores the sample rate, but not your `include` and `exclude` lists. It needs an extension that has `perfbase_decode()`.
 
 ## Filters
 

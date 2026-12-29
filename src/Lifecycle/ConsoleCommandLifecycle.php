@@ -39,7 +39,7 @@ class ConsoleCommandLifecycle extends AbstractProfiler
         }
 
         // Sending would make a new trace each time: no setting can include it.
-        if (in_array($this->command, ['perfbase:sync', 'perfbase:clear'], true)) {
+        if (in_array($this->command, ['perfbase:sync', 'perfbase:clear', 'perfbase:show'], true)) {
             return false;
         }
 
