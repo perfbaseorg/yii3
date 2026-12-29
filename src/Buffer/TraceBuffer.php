@@ -25,8 +25,11 @@ abstract class TraceBuffer
     /** `PBB1`, before the first trace. */
     protected const BODY_BYTES = 4;
 
-    /** Around each payload: two lengths, and a header of 1024 bytes at most. */
-    private const FRAME_BYTES = 1032;
+    /** The ingest refuses the whole request over a longer header. */
+    private const HEADER_BYTES = 1024;
+
+    /** Around each payload: two lengths of 4 bytes and the header. */
+    private const FRAME_BYTES = self::HEADER_BYTES + 8;
 
     /** @var array<string, array{0: int, 1: int}> Value and expiry, for this process. */
     private static array $remembered = [];
@@ -83,9 +86,26 @@ abstract class TraceBuffer
                 throw $e;
             }
 
-            // The class only: a database error quotes the whole trace.
-            $this->log(sprintf('a trace could not be stored (%s).', get_class($e)));
+            $this->log(sprintf('a trace could not be stored (%s).', self::reason($e)));
         }
+    }
+
+    /**
+     * The header of a trace in a request, or null when the ingest could never read it.
+     *
+     * @param array<string, mixed> $trace
+     */
+    public static function header(array $trace): ?string
+    {
+        $header = json_encode(['id' => $trace['id'], 'w' => $trace['w'], 'v' => $trace['v'], 't' => $trace['t']]);
+
+        return $header === false || strlen($header) > self::HEADER_BYTES ? null : $header;
+    }
+
+    /** What may be said about a failure: a database error, for one, quotes the whole trace. */
+    public static function reason(\Throwable $e): string
+    {
+        return $e instanceof BufferException ? $e->getMessage() : get_class($e);
     }
 
     public function maxAgeSeconds(): int
@@ -134,7 +154,7 @@ abstract class TraceBuffer
         return $bytes;
     }
 
-    private function bytesKey(): string
+    protected function bytesKey(): string
     {
         return 'perfbase-buffer-bytes-' . ($this->settings['mode'] ?? '');
     }

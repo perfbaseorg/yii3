@@ -20,6 +20,9 @@ require_once __DIR__ . '/BufferTestCase.php';
  */
 class BufferSyncTest extends BufferTestCase
 {
+    private const OLD = '0b0e7c1a-5d2f-4a6b-9c3d-1e2f3a4b5c6d.tmp';
+    private const RECENT = '7f1d2c3b-4a5e-4f60-8b9a-0c1d2e3f4a5b.tmp';
+
     private string $output = '';
 
     #[DataProvider('stores')]
@@ -219,20 +222,56 @@ class BufferSyncTest extends BufferTestCase
         self::assertSame([], $this->files());
     }
 
+    #[DataProvider('stores')]
+    public function testATraceWithAHeaderTheIngestCannotReadIsDropped(string $mode): void
+    {
+        $this->prepare($mode);
+        $this->seedTraces(2);
+        if ($mode === 'file') {
+            $this->buffer()->store('long', str_repeat('9', 2000), 1);
+        } else {
+            // The columns of MySQL and PostgreSQL refuse these; SQLite takes anything.
+            foreach ([str_repeat('9', 2000), "1.0\xff"] as $version) {
+                $this->buffer()->store($version, '1.0.0', 1);
+                $this->db()->createCommand(
+                    'UPDATE perfbase_traces SET extension_version = :version WHERE payload = :payload',
+                    [':version' => $version, ':payload' => base64_encode($version)]
+                )->execute();
+            }
+        }
+
+        self::assertSame(0, $this->sync());
+
+        self::assertSame([sha1('trace-0'), sha1('trace-1')], array_column($this->requests()[0]['traces'], 'sha1'));
+        self::assertSame(0, $this->buffer()->count());
+        self::assertStringContainsString($mode === 'file' ? 'removed 1 damaged' : 'removed 2 damaged', $this->logs()[0]);
+    }
+
     public function testHalfWrittenFilesAreIgnoredAndRemovedLater(): void
     {
         $this->prepare('file');
         $this->seedTraces(1);
         $directory = $this->directory . '/runtime/perfbase';
-        file_put_contents($directory . '/old.tmp', 'half');
-        touch($directory . '/old.tmp', time() - 7200);
-        file_put_contents($directory . '/new.tmp', 'half');
+        file_put_contents($directory . '/' . self::OLD, 'half');
+        touch($directory . '/' . self::OLD, time() - 7200);
+        // Not named as this package names them: somebody else's files.
+        $foreign = ['other.tmp', 'upload-' . self::OLD, self::OLD . '.tmp'];
+        foreach ($foreign as $name) {
+            file_put_contents($directory . '/' . $name, 'theirs');
+            touch($directory . '/' . $name, time() - 7200);
+        }
+        file_put_contents($directory . '/' . self::RECENT, 'half');
 
         self::assertSame(0, $this->sync());
 
         self::assertCount(1, $this->requests()[0]['traces']);
-        self::assertFileDoesNotExist($directory . '/old.tmp');
-        self::assertFileExists($directory . '/new.tmp');
+        self::assertFileDoesNotExist($directory . '/' . self::OLD);
+        self::assertFileExists($directory . '/' . self::RECENT);
+
+        $this->buffer()->clear();
+        foreach ($foreign as $name) {
+            self::assertFileExists($directory . '/' . $name);
+        }
     }
 
     #[DataProvider('stores')]
