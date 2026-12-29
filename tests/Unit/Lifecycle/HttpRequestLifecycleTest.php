@@ -190,7 +190,7 @@ class HttpRequestLifecycleTest extends TestCase
         $lifecycle->setException(new \RuntimeException('boom'));
         $lifecycle->stopProfiling();
 
-        self::assertSame('boom', $client->attributes['exception']);
+        self::assertSame(\RuntimeException::class, $client->attributes['exception']);
     }
 
     public function test_route_name_and_identity_object_are_used_when_route_template_is_missing(): void

@@ -16,7 +16,11 @@ use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 
 class ConsoleProfilerSubscriber implements EventSubscriberInterface
 {
-    /** @var array<int, ConsoleCommandLifecycle> */
+    /**
+     * A stack per input: a command can run another one with the same input.
+     *
+     * @var array<int, non-empty-list<ConsoleCommandLifecycle>>
+     */
     private array $lifecycles = [];
 
     /**
@@ -61,7 +65,7 @@ class ConsoleProfilerSubscriber implements EventSubscriberInterface
             );
 
             $key = spl_object_id($event->getInput());
-            $this->lifecycles[$key] = $lifecycle;
+            $this->lifecycles[$key][] = $lifecycle;
             $lifecycle->startProfiling();
         } catch (\Throwable $throwable) {
             $this->errorHandler->handle($throwable, 'console_command');
@@ -86,8 +90,15 @@ class ConsoleProfilerSubscriber implements EventSubscriberInterface
     {
         $key = spl_object_id($event->getInput());
 
+        $stack = $this->lifecycles[$key] ?? [];
+        $lifecycle = array_pop($stack);
+        if ($stack === []) {
+            unset($this->lifecycles[$key]);
+        } else {
+            $this->lifecycles[$key] = $stack;
+        }
+
         try {
-            $lifecycle = $this->lifecycles[$key] ?? null;
             if ($lifecycle === null) {
                 return;
             }
@@ -96,13 +107,13 @@ class ConsoleProfilerSubscriber implements EventSubscriberInterface
             $lifecycle->stopProfiling();
         } catch (\Throwable $throwable) {
             $this->errorHandler->handle($throwable, 'console_terminate');
-        } finally {
-            unset($this->lifecycles[$key]);
         }
     }
 
     private function getLifecycle(InputInterface $input): ?ConsoleCommandLifecycle
     {
-        return $this->lifecycles[spl_object_id($input)] ?? null;
+        $stack = $this->lifecycles[spl_object_id($input)] ?? [];
+
+        return $stack === [] ? null : $stack[count($stack) - 1];
     }
 }

@@ -20,6 +20,7 @@ class PerfbaseClientProvider
 
     private ?Perfbase $client = null;
     private bool $initialized = false;
+    private bool $traceClaimed = false;
 
     /**
      * @param array<string, mixed> $config
@@ -32,6 +33,25 @@ class PerfbaseClientProvider
     ) {
         $this->config = $config;
         $this->clientFactory = $clientFactory ?? static fn (Config $config): Perfbase => new Perfbase($config);
+    }
+
+    /**
+     * The extension holds one trace per process, so only one profile may use it
+     * at a time. A profile started inside another one gets false and stays out:
+     * its calls are part of the outer trace.
+     */
+    public function claimTrace(): bool
+    {
+        if ($this->traceClaimed) {
+            return false;
+        }
+
+        return $this->traceClaimed = true;
+    }
+
+    public function releaseTrace(): void
+    {
+        $this->traceClaimed = false;
     }
 
     public function getClient(): ?Perfbase
