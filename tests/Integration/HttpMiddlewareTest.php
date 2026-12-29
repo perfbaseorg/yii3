@@ -124,7 +124,7 @@ class HttpMiddlewareTest extends TestCase
                 }
             });
         } finally {
-            self::assertSame('boom', $client->attributes['exception']);
+            self::assertSame(\RuntimeException::class, $client->attributes['exception']);
             self::assertSame(1, $client->submitCalls);
         }
     }

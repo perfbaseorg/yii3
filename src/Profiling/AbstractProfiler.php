@@ -39,6 +39,8 @@ abstract class AbstractProfiler
             return;
         }
 
+        $claimed = false;
+
         try {
             // Decide before touching the SDK: a disabled or filtered context must
             // not build a client (which fails and logs when no API key is set).
@@ -55,11 +57,19 @@ abstract class AbstractProfiler
                 return;
             }
 
+            $claimed = $this->clientProvider->claimTrace();
+            if (!$claimed) {
+                return;
+            }
+
             $this->client->startTraceSpan($this->spanName);
             $this->setDefaultAttributes();
             $this->started = true;
         } catch (\Throwable $throwable) {
             $this->started = false;
+            if ($claimed) {
+                $this->discardTrace();
+            }
             $this->errorHandler->handle($throwable, 'start_profiling');
         }
     }
@@ -69,6 +79,9 @@ abstract class AbstractProfiler
         if (!$this->started || $this->client === null) {
             return;
         }
+
+        // The SDK clears the trace itself only after a successful upload.
+        $cleared = false;
 
         try {
             foreach ($this->attributes as $key => $value) {
@@ -80,12 +93,12 @@ abstract class AbstractProfiler
             }
 
             if (!$this->shouldSubmitTrace()) {
-                $this->client->reset();
                 return;
             }
 
             $result = $this->client->submitTrace();
-            if (!$result->isSuccess()) {
+            $cleared = $result->isSuccess();
+            if (!$cleared) {
                 $this->errorHandler->handle(
                     new \RuntimeException(sprintf(
                         'Trace submission failed (%s): %s',
@@ -99,6 +112,26 @@ abstract class AbstractProfiler
             $this->errorHandler->handle($throwable, 'stop_profiling');
         } finally {
             $this->started = false;
+            if ($cleared) {
+                $this->clientProvider->releaseTrace();
+            } else {
+                $this->discardTrace();
+            }
+        }
+    }
+
+    /**
+     * Whatever happened to the upload, nothing of this request or command may
+     * stay behind for the next one.
+     */
+    private function discardTrace(): void
+    {
+        try {
+            $this->client?->reset();
+        } catch (\Throwable $throwable) {
+            $this->errorHandler->handle($throwable, 'reset_trace');
+        } finally {
+            $this->clientProvider->releaseTrace();
         }
     }
 
@@ -119,7 +152,8 @@ abstract class AbstractProfiler
 
     public function setException(\Throwable $throwable): void
     {
-        $this->setAttribute('exception', $throwable->getMessage());
+        // Class name only: messages can hold personal data, tokens or SQL values.
+        $this->setAttribute('exception', get_debug_type($throwable));
     }
 
     public function setExitCode(int $exitCode): void
