@@ -119,7 +119,7 @@ Behavior:
 
 - starts profiling before delegating to the next handler
 - captures response status on success
-- captures exception context on failure
+- on failure, records the exception class name in the `exception` attribute, never the message
 - HTTP traces are only submitted when the response status code is in `profile_http_status_codes`
 - always stops profiling in `finally`
 
@@ -166,7 +166,8 @@ Behavior:
 - the span is named `cli` and the action is the command name. Earlier releases named this span `artisan`.
 - lifecycles are keyed by the input object identity
 - long-running commands are excluded by default: `serve` (yiisoft/yii-console) and the yiisoft/queue workers (`queue:listen`, `queue:listen-all`, `queue:run`, `queue:consume`). A trace started for these would only end when the process exits. If you set `exclude.console`, include these entries again
-- exceptions are attached on `ERROR`
+- the exception class name (never the message) is attached on `ERROR`
+- a command run inside a profiled request or command gets no trace of its own; its calls are part of the outer trace
 - exit codes are attached on `TERMINATE`
 - lifecycle state is cleaned up even when command execution fails
 
@@ -207,6 +208,8 @@ The adapter is fail-open:
 - missing extension degrades to a no-op
 - disabled or filtered requests and commands never build the SDK client, so a disabled install without an API key logs nothing
 - submit failures, including an exception thrown by the SDK's `submitTrace()`, do not break request or command execution; the application's response is returned and its own exceptions are rethrown
+
+The trace is cleared after every profiled request and command, also when the upload fails. A failed trace is dropped, not retried.
 
 Behavior:
 
