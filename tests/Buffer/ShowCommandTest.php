@@ -46,9 +46,8 @@ class ShowCommandTest extends BufferTestCase
      */
     private function show(?string $run = null, bool $withDecoder = true): array
     {
-        if ($withDecoder) {
-            require_once __DIR__ . '/../Fixtures/decode.php';
-        }
+        $GLOBALS['perfbase_test_no_decoder'] = !$withDecoder;
+        require_once __DIR__ . '/../Fixtures/decode.php';
 
         $dispatcher = new EventDispatcher();
         $dispatcher->addSubscriber($this->container()->get(ConsoleProfilerSubscriber::class));
@@ -182,9 +181,6 @@ class ShowCommandTest extends BufferTestCase
     #[PreserveGlobalState(false)]
     public function testAnExtensionThatCannotDecodeIsNamed(): void
     {
-        if (function_exists('perfbase_decode')) {
-            self::markTestSkipped('The installed extension can decode');
-        }
         $this->prepare('file');
 
         [$status, $text] = $this->show('orders:import', false);
@@ -192,6 +188,27 @@ class ShowCommandTest extends BufferTestCase
         self::assertSame(1, $status);
         self::assertStringContainsString('Update it', $text);
         self::assertStringNotContainsString('imported', $text);
+    }
+
+    public function testATraceOfTheInstalledExtensionReadsAsText(): void
+    {
+        if (!extension_loaded('perfbase') || !function_exists('perfbase_decode')) {
+            self::markTestSkipped('Needs an extension that can decode');
+        }
+
+        perfbase_enable('real', 0);
+        usleep(2000);
+        perfbase_disable('real');
+        $trace = perfbase_decode((string) perfbase_get_data());
+        perfbase_reset();
+        self::assertIsArray($trace);
+
+        $text = '';
+        foreach (TraceText::lines($trace) as $line) {
+            $text .= $line . "\n";
+        }
+        self::assertStringContainsString('calls of "real":', $text);
+        self::assertStringContainsString('usleep', $text);
     }
 
     public function testATraceReadsAsText(): void
