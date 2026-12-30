@@ -125,6 +125,8 @@ return [
 Behavior:
 
 - starts profiling before delegating to the next handler
+- renders the view before the trace ends. Yii by default renders it after all middleware, when the response is sent; the response stays the same
+- downloads and streamed bodies are not read, so what makes them while they are sent is not in the trace
 - captures response status on success
 - on failure, records the exception class name in the `exception` attribute, never the message
 - HTTP traces are only submitted when the response status code is in `profile_http_status_codes`
