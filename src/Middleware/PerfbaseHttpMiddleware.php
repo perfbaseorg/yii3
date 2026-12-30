@@ -11,9 +11,14 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
+use Yiisoft\DataResponse\DataResponse;
+use Yiisoft\DataResponse\DataStream\DataStream;
 
 class PerfbaseHttpMiddleware implements MiddlewareInterface
 {
+    /** Yii's runner removes the body of these without reading it. */
+    private const STATUSES_WITHOUT_BODY = [100, 101, 102, 204, 205, 304];
+
     /**
      * @param array<string, mixed> $config
      * @param object|null $currentRoute `Yiisoft\Router\CurrentRoute` when yiisoft/router is installed.
@@ -48,6 +53,10 @@ class PerfbaseHttpMiddleware implements MiddlewareInterface
 
         try {
             $response = $handler->handle($request);
+            if ($lifecycle->hasStarted()) {
+                $this->renderView($response);
+            }
+            // After the view: a page whose view fails has no status code yet.
             $lifecycle->setResponseStatusCode($response->getStatusCode());
 
             return $response;
@@ -57,6 +66,35 @@ class PerfbaseHttpMiddleware implements MiddlewareInterface
         } finally {
             $this->applyMatchedRoute($lifecycle);
             $lifecycle->stopProfiling();
+        }
+    }
+
+    /**
+     * Yii renders a view when something reads the response, by default after
+     * all middleware. Asked for here, it is part of the trace. Yii keeps what
+     * was rendered and sends it later; an exception goes to the application,
+     * as it would from there.
+     *
+     * Only the bodies Yii makes late are touched: a download or a stream is
+     * not read.
+     */
+    private function renderView(ResponseInterface $response): void
+    {
+        if (in_array($response->getStatusCode(), self::STATUSES_WITHOUT_BODY, true)) {
+            return;
+        }
+
+        if ($response instanceof DataResponse && !$response->hasResponseFormatter()) {
+            // A middleware further out adds the formatter. Until then only the
+            // data can be asked for, which is where a view renders.
+            $response->getData();
+
+            return;
+        }
+
+        $body = $response->getBody();
+        if ($body instanceof DataStream && $body->hasFormatter()) {
+            $body->getSize();
         }
     }
 

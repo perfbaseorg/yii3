@@ -40,11 +40,13 @@
     "psr/simple-cache": "^2.0 || ^3.0",
     "yiisoft/aliases": "^3.0",
     "yiisoft/cache": "^3.0",
+    "yiisoft/data-response": "^2.2",
     "yiisoft/db": "^1.3 || ^2.0",
     "yiisoft/db-migration": "^1.2 || ^2.0",
     "yiisoft/db-mysql": "^1.2 || ^2.0",
     "yiisoft/db-pgsql": "^1.3 || ^2.0",
-    "yiisoft/db-sqlite": "^1.2 || ^2.0"
+    "yiisoft/db-sqlite": "^1.2 || ^2.0",
+    "yiisoft/yii-view-renderer": "^7.4"
   },
   "suggest": {
     "yiisoft/db": "Needed to buffer traces in the database (sending mode \"database\")",
